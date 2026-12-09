@@ -12,7 +12,7 @@ import {
 } from "../lib/syncEmbeddings.js";
 import NodeEmbedding from "../models/NodeEmbedding.js";
 import { generateEmbedding } from "../lib/embeddings.js";
-import { executeHybridSearch } from "../lib/hybridSearch.js";
+import { executeHybridSearch, searchAcrossBoards } from "../lib/hybridSearch.js";
 
 const router = wrapRouter(Router());
 router.use(auth);
@@ -136,6 +136,34 @@ router.post("/", async (req, res) => {
 
   const board = await Board.create({ owner: req.userId, name: name.trim(), nodes: [], edges: [] });
   res.status(201).json(board);
+});
+
+// Search every board the caller can open. Registered before "/:id" so "search" is not read as an id.
+router.get("/search", async (req, res) => {
+  const query = typeof req.query.q === "string" ? req.query.q.trim() : "";
+  if (!query) {
+    return res.json({ results: [], total: 0 });
+  }
+  const limit = Math.min(MAX_PAGE_SIZE, Math.max(1, parseInt(req.query.limit, 10) || DEFAULT_PAGE_SIZE));
+
+  const boards = await Board.find(accessibleBoards(req)).select("name nodes").lean();
+  if (boards.length === 0) {
+    return res.json({ results: [], total: 0 });
+  }
+
+  let queryEmbedding = [];
+  try {
+    queryEmbedding = await generateEmbedding(query);
+  } catch (err) {
+    console.error("Failed to generate search query embedding:", err?.message || err);
+  }
+
+  const embeddings = await NodeEmbedding.find({ boardId: { $in: boards.map((b) => b._id) } })
+    .select("boardId nodeId embedding")
+    .lean();
+
+  const results = searchAcrossBoards({ boards, embeddings, query, queryEmbedding, options: { limit } });
+  return res.json({ results, total: results.length });
 });
 
 router.get("/:id", async (req, res) => {

@@ -23,3 +23,9 @@ export function hostnameOf(url) {
     return "";
   }
 }
+
+// Opens a board on the canvas with one node selected and centered.
+export function boardNodePath(boardId, nodeId) {
+  const params = new URLSearchParams({ view: "canvas", focus: nodeId });
+  return `/boards/${boardId}?${params.toString()}`;
+}

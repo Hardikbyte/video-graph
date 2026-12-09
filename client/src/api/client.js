@@ -1,7 +1,7 @@
 import { buildApiError } from "../lib/apiError.js";
 
 // Bump together with API_VERSION in the server when the routes change.
-export const REQUIRED_API_VERSION = 3;
+export const REQUIRED_API_VERSION = 4;
 
 const API_BASE = import.meta.env.VITE_API_URL || "http://localhost:5000/api";
 
@@ -75,6 +75,11 @@ export const api = {
   searchBoard: (token, id, query) => {
     const params = new URLSearchParams({ q: query });
     return request(`/boards/${id}/search?${params.toString()}`, { token });
+  },
+
+  searchAll: (token, query) => {
+    const params = new URLSearchParams({ q: query });
+    return request(`/boards/search?${params.toString()}`, { token });
   },
 
   deleteBoard: (token, id) => request(`/boards/${id}`, { method: "DELETE", token }),

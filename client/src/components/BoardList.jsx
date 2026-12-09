@@ -1,8 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { useAuth } from "../context/auth.js";
 import { api } from "../api/client.js";
 import { useToast } from "../context/toast.js";
 import { useInfiniteNodes } from "../hooks/useInfiniteNodes.js";
+import { useSearchShortcut } from "../hooks/useSearchShortcut.js";
+import { boardNodePath } from "../lib/url.js";
 import Backdrop from "./Backdrop.jsx";
 import BoardHeader from "./BoardHeader.jsx";
 import ListItem from "./ListItem.jsx";
@@ -26,6 +29,9 @@ export default function BoardList({ boardId, view, onViewChange, onOpenOnCanvas 
 
   const [showAddModal, setShowAddModal] = useState(false);
   const [showSearch, setShowSearch] = useState(false);
+  const navigate = useNavigate();
+  const openSearch = useCallback(() => setShowSearch(true), []);
+  useSearchShortcut(openSearch);
   const sentinelRef = useRef(null);
   const headingRefs = useRef(new Map());
   const jumpTarget = useRef(null);
@@ -92,7 +98,7 @@ export default function BoardList({ boardId, view, onViewChange, onOpenOnCanvas 
         name={name}
         view={view}
         onViewChange={onViewChange}
-        onOpenSearch={() => setShowSearch(true)}
+        onOpenSearch={openSearch}
       >
         <button className="btn btn-primary btn-plain" onClick={() => setShowAddModal(true)}>
           + Add
@@ -164,7 +170,9 @@ export default function BoardList({ boardId, view, onViewChange, onOpenOnCanvas 
         boardId={boardId}
         open={showSearch}
         onClose={() => setShowSearch(false)}
-        onSelectNode={(node) => onOpenOnCanvas(node.id)}
+        onSelect={({ node, board }) =>
+          board && board.id !== boardId ? navigate(boardNodePath(board.id, node.id)) : onOpenOnCanvas(node.id)
+        }
       />
     </div>
   );

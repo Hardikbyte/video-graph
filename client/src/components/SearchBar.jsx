@@ -1,19 +1,27 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api/client.js";
 import { useAuth } from "../context/auth.js";
+import Segmented from "./Segmented.jsx";
 
-export default function SearchBar({
-  boardId,
-  open,
-  onClose,
-  onSelectNode,
-}) {
+const SCOPES = [
+  { value: "board", label: "This board" },
+  { value: "all", label: "All boards" },
+];
+
+// Search palette. With a boardId it can search that board or every board (a toggle picks which);
+// without one it searches every board. `onSelect(item)` gets the whole result: item.board is set
+// for results from the all-boards search.
+export default function SearchBar({ boardId, defaultScope = "board", open, onClose, onSelect }) {
   const { token } = useAuth();
   const [query, setQuery] = useState("");
   const [results, setResults] = useState([]);
   const [loading, setLoading] = useState(false);
   const [selectedIndex, setSelectedIndex] = useState(0);
+  const [chosenScope, setChosenScope] = useState(defaultScope);
   const inputRef = useRef(null);
+  const latestRequest = useRef(0); // replies to older queries are ignored
+
+  const scope = boardId ? chosenScope : "all";
 
   // Focus input automatically when opened
   useEffect(() => {
@@ -32,26 +40,39 @@ export default function SearchBar({
     }
 
     const timer = setTimeout(async () => {
+      const requestId = ++latestRequest.current;
       setLoading(true);
       try {
-        const data = await api.searchBoard(token, boardId, trimmed);
+        const data =
+          scope === "all" ? await api.searchAll(token, trimmed) : await api.searchBoard(token, boardId, trimmed);
+        if (requestId !== latestRequest.current) return;
         setResults(data?.results || []);
         setSelectedIndex(0);
       } catch (err) {
         console.error("Search failed:", err);
       } finally {
-        setLoading(false);
+        if (requestId === latestRequest.current) setLoading(false);
       }
     }, 250);
 
-    return () => clearTimeout(timer);
-  }, [query, boardId, token, open]);
+    return () => {
+      clearTimeout(timer);
+      latestRequest.current += 1; // a reply still on its way is for an outdated query or scope
+    };
+  }, [query, boardId, token, open, scope]);
 
   function handleClose() {
+    latestRequest.current += 1;
     setQuery("");
     setResults([]);
     setLoading(false);
     onClose();
+  }
+
+  function changeScope(next) {
+    setChosenScope(next);
+    setResults([]);
+    inputRef.current?.focus();
   }
 
   // Keyboard navigation within the modal
@@ -59,7 +80,10 @@ export default function SearchBar({
     if (e.key === "Escape") {
       e.preventDefault();
       handleClose();
-    } else if (e.key === "ArrowDown") {
+      return;
+    }
+    if (e.target !== inputRef.current) return; // let the scope buttons handle their own keys
+    if (e.key === "ArrowDown") {
       e.preventDefault();
       setSelectedIndex((prev) => (results.length > 0 ? (prev + 1) % results.length : 0));
     } else if (e.key === "ArrowUp") {
@@ -73,7 +97,7 @@ export default function SearchBar({
 
   function handleSelect(item) {
     if (!item?.node) return;
-    onSelectNode(item.node);
+    onSelect(item);
     handleClose();
   }
 
@@ -81,12 +105,15 @@ export default function SearchBar({
     const val = e.target.value;
     setQuery(val);
     if (!val.trim()) {
+      latestRequest.current += 1;
       setResults([]);
       setLoading(false);
     }
   }
 
   if (!open) return null;
+
+  const searchesAll = scope === "all";
 
   return (
     <div className="modal-overlay" onClick={handleClose} role="dialog" aria-modal="true">
@@ -101,13 +128,19 @@ export default function SearchBar({
             ref={inputRef}
             type="text"
             className="search-input"
-            placeholder="Search notes, videos, titles, or concepts... (Esc to close)"
+            placeholder={`Search ${searchesAll ? "all your boards" : "this board"}... (Esc to close)`}
             value={query}
             onChange={handleQueryChange}
-            aria-label="Search board"
+            aria-label={searchesAll ? "Search all boards" : "Search board"}
           />
           {loading && <span className="search-spinner" aria-label="Searching">⏳</span>}
         </div>
+
+        {boardId && (
+          <div className="search-scope">
+            <Segmented options={SCOPES} value={scope} onChange={changeScope} label="Search in" />
+          </div>
+        )}
 
         <div className="search-results-container">
           {query.trim() && !loading && results.length === 0 && (
@@ -118,7 +151,7 @@ export default function SearchBar({
 
           {!query.trim() && (
             <div className="search-hint-state">
-              Type keywords or semantic concepts to search this board
+              Type keywords or semantic concepts to search {searchesAll ? "all your boards" : "this board"}
             </div>
           )}
 
@@ -130,7 +163,7 @@ export default function SearchBar({
                 const snippet = node.text || node.notes || node.url || "";
                 return (
                   <li
-                    key={node.id}
+                    key={item.board ? `${item.board.id}:${node.id}` : node.id}
                     role="option"
                     aria-selected={isSelected}
                     className={`search-result-item ${isSelected ? "selected" : ""}`}
@@ -142,6 +175,11 @@ export default function SearchBar({
                       <strong className="search-result-title">
                         {node.title || (node.type === "video" ? "YouTube Video" : "Untitled")}
                       </strong>
+                      {item.board && (
+                        <span className="search-section-badge search-board-badge" title="Board">
+                          {item.board.name}
+                        </span>
+                      )}
                       {node.section && (
                         <span className="search-section-badge">{node.section}</span>
                       )}

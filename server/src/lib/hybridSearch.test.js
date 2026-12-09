@@ -53,3 +53,35 @@ test("executeHybridSearch ranks combined lexical and semantic matches using RRF"
   assert.ok(topResult.matches.lexical);
   assert.ok(topResult.matches.semantic);
 });
+
+test("searchAcrossBoards merges results from several boards and says which board each came from", async () => {
+  const { searchAcrossBoards } = await import("./hybridSearch.js");
+  const boards = [
+    { _id: "b1", name: "DevOps", nodes: [{ id: "n1", title: "Docker basics" }] },
+    { _id: "b2", name: "Cloud", nodes: [{ id: "n2", title: "Docker in production" }, { id: "n3", title: "Unrelated" }] },
+  ];
+  const results = searchAcrossBoards({ boards, query: "docker" });
+  assert.equal(results.length, 2);
+  const byBoard = Object.fromEntries(results.map((r) => [r.board.name, r]));
+  assert.equal(byBoard.DevOps.node.id, "n1");
+  assert.deepEqual(byBoard.DevOps.board, { id: "b1", name: "DevOps" });
+  assert.equal(byBoard.Cloud.node.id, "n2");
+});
+
+test("searchAcrossBoards keeps the same node id on two boards apart, embeddings included", async () => {
+  const { searchAcrossBoards } = await import("./hybridSearch.js");
+  const boards = [
+    { _id: "b1", name: "One", nodes: [{ id: "same", title: "alpha" }] },
+    { _id: "b2", name: "Two", nodes: [{ id: "same", title: "beta" }] },
+  ];
+  const embeddings = [
+    { boardId: "b1", nodeId: "same", embedding: [1, 0] },
+    { boardId: "b2", nodeId: "same", embedding: [0, 1] },
+  ];
+  // No keyword match: only the embedding of board Two is close to the query.
+  const results = searchAcrossBoards({ boards, embeddings, query: "zzz", queryEmbedding: [0, 1] });
+  assert.equal(results.length, 1);
+  assert.equal(results[0].board.name, "Two");
+  assert.equal(results[0].node.title, "beta");
+  assert.ok(results[0].matches.semantic);
+});

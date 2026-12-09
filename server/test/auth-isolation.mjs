@@ -8,6 +8,7 @@ import jwt from "jsonwebtoken";
 import mongoose from "mongoose";
 import Board from "../src/models/Board.js";
 import User from "../src/models/User.js";
+import NodeEmbedding from "../src/models/NodeEmbedding.js";
 
 const BASE = process.env.BASE_URL || "http://localhost:5000/api";
 const run = Math.random().toString(36).slice(2, 8);
@@ -105,6 +106,11 @@ try {
   const list = (await call("GET", "/boards", { token: tokenB })).data;
   check("the other user's board list does not contain it", Array.isArray(list) && !list.some((x) => x._id === board._id));
 
+  const searchB = await call("GET", "/boards/search?q=secret", { token: tokenB });
+  check("global search as the other user finds none of the owner's nodes", searchB.status === 200 && !searchB.data.results.some((r) => r.board.id === board._id));
+  const searchA = await call("GET", "/boards/search?q=secret", { token: tokenA });
+  check("global search as the owner finds their nodes", searchA.status === 200 && searchA.data.results.some((r) => r.board.id === board._id));
+
   const id = board._id;
   const attempts = [
     ["read the board", "GET", `/boards/${id}`],
@@ -127,6 +133,7 @@ try {
   check("the owner still sees it in their list", (await call("GET", "/boards", { token: tokenA })).data.some((x) => x._id === id));
 } finally {
   await Board.deleteMany({ _id: { $in: createdBoardIds } });
+  await NodeEmbedding.deleteMany({ boardId: { $in: createdBoardIds } });
   const removed = await User.deleteMany({ email: { $regex: `-${run}@example\\.test$` } });
   console.log(`\ncleanup: removed ${removed.deletedCount} test accounts and ${createdBoardIds.length} board(s)`);
   await mongoose.disconnect();

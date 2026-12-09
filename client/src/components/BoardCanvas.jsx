@@ -12,15 +12,18 @@ import {
   MarkerType,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
+import { useNavigate } from "react-router-dom";
 import { useAuth } from "../context/auth.js";
 import { NodeActionsContext } from "../context/NodeActionsContext.jsx";
 import { api, REQUIRED_API_VERSION } from "../api/client.js";
 import { useMediaQuery } from "../hooks/useMediaQuery.js";
 import { useBoardSync } from "../hooks/useBoardSync.js";
+import { useSearchShortcut } from "../hooks/useSearchShortcut.js";
 import { useToast } from "../context/toast.js";
 import { useTheme } from "../context/theme.js";
 import { DEFAULT_EDGE_COLOR } from "../lib/edgeStyle.js";
 import { extractYoutubeId, youtubeWatchUrl } from "../lib/youtube.js";
+import { boardNodePath } from "../lib/url.js";
 import BoardHeader from "./BoardHeader.jsx";
 import ConfirmDialog from "./ConfirmDialog.jsx";
 import PageError from "./PageError.jsx";
@@ -100,36 +103,9 @@ function CanvasInner({ boardId, view, onViewChange, focusId }) {
   const [showAddModal, setShowAddModal] = useState(false);
   const [editingNodeId, setEditingNodeId] = useState(null);
   const [showSearch, setShowSearch] = useState(false);
-
-  useEffect(() => {
-    function handleKeyDown(e) {
-      if (
-        (e.key === "/" || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k")) &&
-        !["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName)
-      ) {
-        e.preventDefault();
-        setShowSearch(true);
-      }
-    }
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, []);
-
-  const handleSelectNodeFromSearch = useCallback(
-    (node) => {
-      if (!node) return;
-      setNodes((nds) =>
-        nds.map((n) => ({
-          ...n,
-          selected: n.id === node.id,
-        }))
-      );
-      const x = node.position?.x ?? 0;
-      const y = node.position?.y ?? 0;
-      setCenter(x + 120, y + 90, { zoom: 1.15, duration: 800 });
-    },
-    [setCenter]
-  );
+  const navigate = useNavigate();
+  const openSearch = useCallback(() => setShowSearch(true), []);
+  useSearchShortcut(openSearch);
 
   // Each change is queued by entity and sent on its own (a moved node sends only its
   // new position), instead of re-sending the whole board.
@@ -159,6 +135,21 @@ function CanvasInner({ boardId, view, onViewChange, focusId }) {
   useEffect(() => {
     latest.current = { nodes, edges };
   }, [nodes, edges]);
+
+  const handleSearchSelect = useCallback(
+    ({ node, board: resultBoard }) => {
+      if (!node) return;
+      if (resultBoard && resultBoard.id !== boardId) {
+        navigate(boardNodePath(resultBoard.id, node.id));
+        return;
+      }
+      setNodes((nds) => nds.map((n) => ({ ...n, selected: n.id === node.id })));
+      // The canvas copy is newer than the server's when a drag has not been saved yet.
+      const position = latest.current.nodes.find((n) => n.id === node.id)?.position || node.position;
+      setCenter((position?.x ?? 0) + 120, (position?.y ?? 0) + 90, { zoom: 1.15, duration: 800 });
+    },
+    [boardId, navigate, setCenter]
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -397,7 +388,7 @@ function CanvasInner({ boardId, view, onViewChange, focusId }) {
         name={board?.name}
         view={view}
         onViewChange={onViewChange}
-        onOpenSearch={() => setShowSearch(true)}
+        onOpenSearch={openSearch}
       >
         {sections.length > 1 && (
           <select
@@ -512,7 +503,7 @@ function CanvasInner({ boardId, view, onViewChange, focusId }) {
         boardId={boardId}
         open={showSearch}
         onClose={() => setShowSearch(false)}
-        onSelectNode={handleSelectNodeFromSearch}
+        onSelect={handleSearchSelect}
       />
     </div>
   );

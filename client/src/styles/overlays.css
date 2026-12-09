@@ -401,3 +401,17 @@
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
 }
+
+.search-scope {
+  display: flex;
+}
+
+.search-board-badge {
+  color: var(--text);
+  border: 1px solid var(--border-strong);
+  background: transparent;
+  max-width: 40%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

@@ -40,7 +40,7 @@ app.use("/api/boards", boardsRoutes);
 
 // Bump API_VERSION together with REQUIRED_API_VERSION in client/src/api/client.js
 // whenever the routes the client depends on change.
-const API_VERSION = 3;
+const API_VERSION = 4;
 app.get("/api/health", (req, res) => res.json({ ok: true, api: API_VERSION }));
 
 const port = process.env.PORT || 5000;
