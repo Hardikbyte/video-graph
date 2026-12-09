@@ -415,3 +415,9 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+.search-note {
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}

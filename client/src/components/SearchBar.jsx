@@ -16,6 +16,7 @@ export default function SearchBar({ boardId, defaultScope = "board", open, onClo
   const [query, setQuery] = useState("");
   const [results, setResults] = useState([]);
   const [loading, setLoading] = useState(false);
+  const [keywordOnly, setKeywordOnly] = useState(false); // the server's model is still loading
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [chosenScope, setChosenScope] = useState(defaultScope);
   const inputRef = useRef(null);
@@ -47,6 +48,7 @@ export default function SearchBar({ boardId, defaultScope = "board", open, onClo
           scope === "all" ? await api.searchAll(token, trimmed) : await api.searchBoard(token, boardId, trimmed);
         if (requestId !== latestRequest.current) return;
         setResults(data?.results || []);
+        setKeywordOnly(data?.semantic === false);
         setSelectedIndex(0);
       } catch (err) {
         console.error("Search failed:", err);
@@ -65,6 +67,7 @@ export default function SearchBar({ boardId, defaultScope = "board", open, onClo
     latestRequest.current += 1;
     setQuery("");
     setResults([]);
+    setKeywordOnly(false);
     setLoading(false);
     onClose();
   }
@@ -140,6 +143,12 @@ export default function SearchBar({ boardId, defaultScope = "board", open, onClo
           <div className="search-scope">
             <Segmented options={SCOPES} value={scope} onChange={changeScope} label="Search in" />
           </div>
+        )}
+
+        {keywordOnly && query.trim() && (
+          <p className="search-note" role="status">
+            Showing keyword matches. Meaning-based matches will be available in a few seconds.
+          </p>
         )}
 
         <div className="search-results-container">

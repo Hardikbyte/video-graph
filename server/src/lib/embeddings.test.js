@@ -59,3 +59,25 @@ test("generateEmbedding handles empty text or uses custom extractor", async () =
   assert.equal(res.length, 3);
   assert.equal(Math.round(res[0] * 10) / 10, 0.1);
 });
+
+test("the model is not ready until warm-up succeeds, and a failed load can be retried", async () => {
+  const { isEmbeddingModelReady, warmUpEmbeddings, setModelLoaderForTests } = await import("./embeddings.js");
+  let attempts = 0;
+  setModelLoaderForTests(async () => {
+    attempts += 1;
+    if (attempts === 1) throw new Error("download failed");
+    return async () => ({ data: new Float32Array([0.6, 0.8]) });
+  });
+  try {
+    assert.equal(isEmbeddingModelReady(), false);
+    await assert.rejects(warmUpEmbeddings(), /download failed/);
+    assert.equal(isEmbeddingModelReady(), false);
+
+    const ms = await warmUpEmbeddings();
+    assert.equal(attempts, 2);
+    assert.ok(ms >= 0);
+    assert.equal(isEmbeddingModelReady(), true);
+  } finally {
+    setModelLoaderForTests();
+  }
+});

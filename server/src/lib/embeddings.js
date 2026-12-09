@@ -1,16 +1,62 @@
+import { fileURLToPath } from "node:url";
+
+const MODEL = "Xenova/all-MiniLM-L6-v2";
+// Kept outside node_modules so `npm ci` does not throw the downloaded model away.
+const MODEL_CACHE_DIR = fileURLToPath(new URL("../../.cache/models/", import.meta.url));
+
+async function loadDefaultModel() {
+  const { pipeline, env } = await import("@xenova/transformers");
+  env.cacheDir = MODEL_CACHE_DIR;
+  return pipeline("feature-extraction", MODEL);
+}
+
+let loadModel = loadDefaultModel;
 let extractorPromise = null;
+let ready = false;
 
 /**
  * Initializes and returns the feature-extraction pipeline singleton.
+ * A failed load is forgotten, so the next call tries again.
  */
 async function getExtractor() {
   if (!extractorPromise) {
-    extractorPromise = (async () => {
-      const { pipeline } = await import("@xenova/transformers");
-      return pipeline("feature-extraction", "Xenova/all-MiniLM-L6-v2");
-    })();
+    extractorPromise = loadModel().catch((err) => {
+      extractorPromise = null;
+      throw err;
+    });
   }
   return extractorPromise;
+}
+
+/**
+ * True once the model has loaded and produced one embedding. Search uses this to avoid waiting
+ * for a cold model: until then it answers with keyword matches only.
+ * @returns {boolean}
+ */
+export function isEmbeddingModelReady() {
+  return ready;
+}
+
+/**
+ * Loads the model and runs it once, so the first real search does not pay for either.
+ * @returns {Promise<number>} milliseconds it took
+ */
+export async function warmUpEmbeddings() {
+  const started = Date.now();
+  const extractor = await getExtractor();
+  await extractor("warm up", { pooling: "mean", normalize: true });
+  ready = true;
+  return Date.now() - started;
+}
+
+/**
+ * Tests only: replace the model loader and forget any loaded model.
+ * @param {Function} [loader] - async () => extractor; omit to restore the real model
+ */
+export function setModelLoaderForTests(loader) {
+  loadModel = loader || loadDefaultModel;
+  extractorPromise = null;
+  ready = false;
 }
 
 /**
@@ -75,5 +121,6 @@ export async function generateEmbedding(text, options = {}) {
 
   const extractor = options.customExtractor || (await getExtractor());
   const output = await extractor(cleaned, { pooling: "mean", normalize: true });
+  if (!options.customExtractor) ready = true;
   return Array.from(output.data);
 }
