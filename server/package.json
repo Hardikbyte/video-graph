@@ -12,6 +12,7 @@
     "audit:boards": "node src/scripts/auditBoards.js",
     "migrate:boards": "node src/scripts/migrateBoards.js",
     "migrate:users": "node src/scripts/migrateUsers.js",
+    "backfill:embeddings": "node src/scripts/backfillEmbeddings.js",
     "reset-password": "node src/scripts/resetPassword.js",
     "test": "node --test \"src/**/*.test.js\"",
     "test:integration": "node test/auth-isolation.mjs"

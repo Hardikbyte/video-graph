@@ -4,7 +4,12 @@ import { v4 as uuid } from "uuid";
 import Board from "../models/Board.js";
 import auth from "../middleware/auth.js";
 import { wrapRouter } from "../lib/asyncRoute.js";
-import { syncNodeEmbedding, removeNodeEmbedding, removeBoardEmbeddings } from "../lib/syncEmbeddings.js";
+import {
+  syncNodeEmbedding,
+  syncBoardEmbeddings,
+  removeNodeEmbedding,
+  removeBoardEmbeddings,
+} from "../lib/syncEmbeddings.js";
 import NodeEmbedding from "../models/NodeEmbedding.js";
 import { generateEmbedding } from "../lib/embeddings.js";
 import { executeHybridSearch } from "../lib/hybridSearch.js";
@@ -244,6 +249,8 @@ router.put("/:id", async (req, res) => {
   if (!board) {
     return res.status(404).json({ error: "Board not found" });
   }
+  // Not awaited: unchanged nodes are skipped, the rest are embedded in the background.
+  if (update.nodes) syncBoardEmbeddings(board._id, board.nodes);
   res.json(board);
 });
 

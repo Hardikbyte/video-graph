@@ -3,6 +3,7 @@ import { pathToFileURL } from "node:url";
 import mongoose from "mongoose";
 import Board from "../models/Board.js";
 import { findOwner } from "./lib/findOwner.js";
+import { syncBoardEmbeddings } from "../lib/syncEmbeddings.js";
 import { BOARDS } from "./boards/index.js";
 import { buildGridBoard, fillMissingTitles, findProblems } from "./lib/boardBuilder.js";
 
@@ -70,7 +71,7 @@ export async function runSeed(argv) {
   await mongoose.connect(process.env.MONGODB_URI);
   try {
     const owner = await findOwner(process.argv.slice(2));
-    
+    console.log("Search embeddings are computed after each board (the first run downloads the model).");
 
     for (const { board, nodes, edges } of built) {
       const existing = await Board.findOne({ owner: owner._id, name: board.name });
@@ -78,15 +79,20 @@ export async function runSeed(argv) {
         console.warn(`Skipped "${board.name}": it already exists (use --replace to overwrite it).`);
         continue;
       }
+      let boardId;
       if (existing) {
         existing.nodes = nodes;
         existing.edges = edges;
         await existing.save();
-        console.log(`Replaced "${board.name}" (${existing._id})`);
+        boardId = existing._id;
+        console.log(`Replaced "${board.name}" (${boardId})`);
       } else {
         const created = await Board.create({ owner: owner._id, name: board.name, nodes, edges });
-        console.log(`Created "${board.name}" (${created._id})`);
+        boardId = created._id;
+        console.log(`Created "${board.name}" (${boardId})`);
       }
+      const counts = await syncBoardEmbeddings(boardId, nodes);
+      console.log(`  embeddings: ${JSON.stringify(counts)}`);
     }
   } finally {
     await mongoose.disconnect();
