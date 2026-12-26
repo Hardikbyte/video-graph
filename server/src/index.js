@@ -4,6 +4,7 @@ import cors from "cors";
 import mongoose from "mongoose";
 import authRoutes from "./routes/auth.js";
 import boardsRoutes from "./routes/boards.js";
+import { warmUpEmbeddings } from "./lib/embeddings.js";
 
 dotenv.config();
 
@@ -40,7 +41,7 @@ app.use("/api/boards", boardsRoutes);
 
 // Bump API_VERSION together with REQUIRED_API_VERSION in client/src/api/client.js
 // whenever the routes the client depends on change.
-const API_VERSION = 3;
+const API_VERSION = 4;
 app.get("/api/health", (req, res) => res.json({ ok: true, api: API_VERSION }));
 
 const port = process.env.PORT || 5000;
@@ -50,6 +51,10 @@ mongoose
   .then(() => {
     console.log("Connected to MongoDB");
     app.listen(port, () => console.log(`Server listening on port ${port}`));
+    // Load the search model in the background; until it is ready, search answers with keyword matches.
+    warmUpEmbeddings()
+      .then((ms) => console.log(`Embedding model ready in ${ms} ms`))
+      .catch((err) => console.warn("Embedding model failed to load, search is keyword-only:", err?.message || err));
   })
   .catch((err) => {
     console.error("Failed to connect to MongoDB:", err.message);

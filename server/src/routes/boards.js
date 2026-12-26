@@ -11,8 +11,8 @@ import {
   removeBoardEmbeddings,
 } from "../lib/syncEmbeddings.js";
 import NodeEmbedding from "../models/NodeEmbedding.js";
-import { generateEmbedding } from "../lib/embeddings.js";
-import { executeHybridSearch } from "../lib/hybridSearch.js";
+import { generateEmbedding, isEmbeddingModelReady } from "../lib/embeddings.js";
+import { executeHybridSearch, searchAcrossBoards } from "../lib/hybridSearch.js";
 
 const router = wrapRouter(Router());
 router.use(auth);
@@ -97,6 +97,18 @@ export function validateNode(node) {
 
 const asString = (value) => (typeof value === "string" ? value : "");
 
+// The query's embedding, or [] while the model is still loading (search never waits for it)
+// or if embedding fails. `semantic` says whether meaning-based matching took part.
+async function queryEmbeddingIfReady(query) {
+  if (!isEmbeddingModelReady()) return { queryEmbedding: [], semantic: false };
+  try {
+    return { queryEmbedding: await generateEmbedding(query), semantic: true };
+  } catch (err) {
+    console.error("Failed to generate search query embedding:", err?.message || err);
+    return { queryEmbedding: [], semantic: false };
+  }
+}
+
 const DEFAULT_PAGE_SIZE = 24;
 const MAX_PAGE_SIZE = 50;
 
@@ -136,6 +148,31 @@ router.post("/", async (req, res) => {
 
   const board = await Board.create({ owner: req.userId, name: name.trim(), nodes: [], edges: [] });
   res.status(201).json(board);
+});
+
+// Search every board the caller can open. Registered before "/:id" so "search" is not read as an id.
+router.get("/search", async (req, res) => {
+  const query = typeof req.query.q === "string" ? req.query.q.trim() : "";
+  if (!query) {
+    return res.json({ results: [], total: 0 });
+  }
+  const limit = Math.min(MAX_PAGE_SIZE, Math.max(1, parseInt(req.query.limit, 10) || DEFAULT_PAGE_SIZE));
+
+  const boards = await Board.find(accessibleBoards(req)).select("name nodes").lean();
+  if (boards.length === 0) {
+    return res.json({ results: [], total: 0 });
+  }
+
+  const { queryEmbedding, semantic } = await queryEmbeddingIfReady(query);
+
+  const embeddings = semantic
+    ? await NodeEmbedding.find({ boardId: { $in: boards.map((b) => b._id) } })
+        .select("boardId nodeId embedding")
+        .lean()
+    : [];
+
+  const results = searchAcrossBoards({ boards, embeddings, query, queryEmbedding, options: { limit } });
+  return res.json({ results, total: results.length, semantic });
 });
 
 router.get("/:id", async (req, res) => {
@@ -198,14 +235,11 @@ router.get("/:id/search", async (req, res) => {
 
   const limit = Math.min(MAX_PAGE_SIZE, Math.max(1, parseInt(req.query.limit, 10) || DEFAULT_PAGE_SIZE));
 
-  let queryEmbedding = [];
-  try {
-    queryEmbedding = await generateEmbedding(query);
-  } catch (err) {
-    console.error("Failed to generate search query embedding:", err?.message || err);
-  }
+  const { queryEmbedding, semantic } = await queryEmbeddingIfReady(query);
 
-  const embeddings = await NodeEmbedding.find({ boardId: board._id }).select("nodeId embedding").lean();
+  const embeddings = semantic
+    ? await NodeEmbedding.find({ boardId: board._id }).select("nodeId embedding").lean()
+    : [];
 
   const results = executeHybridSearch({
     nodes: board.nodes,
@@ -218,6 +252,7 @@ router.get("/:id/search", async (req, res) => {
   return res.json({
     results,
     total: results.length,
+    semantic,
   });
 });
 

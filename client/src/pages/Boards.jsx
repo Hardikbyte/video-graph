@@ -1,11 +1,14 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../context/auth.js";
 import { api } from "../api/client.js";
 import { useToast } from "../context/toast.js";
+import { useSearchShortcut } from "../hooks/useSearchShortcut.js";
+import { boardNodePath } from "../lib/url.js";
 import Backdrop from "../components/Backdrop.jsx";
 import ConfirmDialog from "../components/ConfirmDialog.jsx";
 import Logo from "../components/Logo.jsx";
+import SearchBar from "../components/SearchBar.jsx";
 import SiteHeader from "../components/SiteHeader.jsx";
 import ThemeSwitcher from "../components/ThemeSwitcher.jsx";
 
@@ -22,6 +25,9 @@ export default function Boards() {
   const [deleting, setDeleting] = useState(false);
   const nameInput = useRef(null);
   const creatingRef = useRef(false); // set at once, state alone is too slow for a double click
+  const [showSearch, setShowSearch] = useState(false);
+  const openSearch = useCallback(() => setShowSearch(true), []);
+  useSearchShortcut(openSearch);
 
   async function load() {
     setLoading(true);
@@ -96,6 +102,14 @@ export default function Boards() {
       <SiteHeader>
         <Logo />
         <div className="site-header-end">
+          <button
+            className="btn btn-ghost search-trigger-btn"
+            onClick={openSearch}
+            title="Search all boards (/ or Ctrl+K)"
+            aria-label="Search all boards"
+          >
+            🔍 <span className="hide-mobile">Search</span>
+          </button>
           <span className="username">{username}</span>
           <ThemeSwitcher />
           <button className="btn btn-ghost" onClick={logout}>
@@ -176,6 +190,13 @@ export default function Boards() {
           : " and everything on it"}
         . This cannot be undone.
       </ConfirmDialog>
+
+      <SearchBar
+        defaultScope="all"
+        open={showSearch}
+        onClose={() => setShowSearch(false)}
+        onSelect={({ node, board }) => navigate(boardNodePath(board.id, node.id))}
+      />
     </div>
   );
 }

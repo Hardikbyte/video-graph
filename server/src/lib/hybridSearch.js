@@ -156,3 +156,44 @@ export function executeHybridSearch({
   results.sort((a, b) => b.score - a.score);
   return results.slice(0, limit);
 }
+
+/**
+ * Hybrid search over the nodes of several boards at once.
+ * Nodes and embeddings are keyed by board and node id together, so the same node id on two
+ * boards never clashes. Each result says which board it came from.
+ *
+ * @param {object} params
+ * @param {Array<{_id: any, name: string, nodes: Array<object>}>} params.boards
+ * @param {Array<{boardId: any, nodeId: string, embedding: number[]}>} params.embeddings
+ * @param {string} params.query
+ * @param {number[]} [params.queryEmbedding]
+ * @param {object} [params.options] - passed to executeHybridSearch
+ * @returns {Array<object>} results with { node, board: { id, name }, score, ... }
+ */
+export function searchAcrossBoards({ boards = [], embeddings = [], query = "", queryEmbedding = [], options = {} }) {
+  const keyOf = (boardId, nodeId) => `${String(boardId)}:${nodeId}`;
+  const origin = new Map(); // composite key -> { node, board }
+  const nodes = [];
+
+  for (const board of boards) {
+    if (!board || !Array.isArray(board.nodes)) continue;
+    const info = { id: String(board._id), name: board.name || "" };
+    for (const node of board.nodes) {
+      if (!node || !node.id) continue;
+      const key = keyOf(board._id, node.id);
+      origin.set(key, { node, board: info });
+      nodes.push({ ...node, id: key });
+    }
+  }
+
+  const keyedEmbeddings = embeddings
+    .filter((e) => e && e.boardId && e.nodeId)
+    .map((e) => ({ nodeId: keyOf(e.boardId, e.nodeId), embedding: e.embedding }));
+
+  return executeHybridSearch({ nodes, embeddings: keyedEmbeddings, query, queryEmbedding, options }).map(
+    ({ node, ...rest }) => {
+      const source = origin.get(node.id);
+      return { ...rest, node: source.node, board: source.board };
+    }
+  );
+}
